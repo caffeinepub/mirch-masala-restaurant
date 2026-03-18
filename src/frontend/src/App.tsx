@@ -1,6 +1,13 @@
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -8,6 +15,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Toaster } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -20,21 +33,149 @@ import {
   Mail,
   MapPin,
   Menu,
+  Minus,
   Phone,
+  Plus,
+  ShoppingCart,
   Star,
+  Trash2,
   Twitter,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useMakeReservation } from "./hooks/useQueries";
 
 const queryClient = new QueryClient();
 
+// ─── Cart Context ────────────────────────────────────────────────────────────
+type CartItem = { dish: (typeof dishes)[number]; quantity: number };
+type CartCtx = {
+  items: CartItem[];
+  addItem: (dish: (typeof dishes)[number]) => void;
+  removeItem: (name: string) => void;
+  updateQty: (name: string, delta: number) => void;
+  clearCart: () => void;
+  total: number;
+};
+
+const CartContext = createContext<CartCtx | null>(null);
+function useCart() {
+  const ctx = useContext(CartContext);
+  if (!ctx) throw new Error("useCart must be used within CartProvider");
+  return ctx;
+}
+
+function CartProvider({ children }: { children: React.ReactNode }) {
+  const [items, setItems] = useState<CartItem[]>([]);
+
+  const addItem = (dish: (typeof dishes)[number]) => {
+    setItems((prev) => {
+      const existing = prev.find((i) => i.dish.name === dish.name);
+      if (existing)
+        return prev.map((i) =>
+          i.dish.name === dish.name ? { ...i, quantity: i.quantity + 1 } : i,
+        );
+      return [...prev, { dish, quantity: 1 }];
+    });
+    toast.success(`${dish.name} added to cart!`);
+  };
+
+  const removeItem = (name: string) =>
+    setItems((prev) => prev.filter((i) => i.dish.name !== name));
+
+  const updateQty = (name: string, delta: number) => {
+    setItems((prev) =>
+      prev
+        .map((i) =>
+          i.dish.name === name ? { ...i, quantity: i.quantity + delta } : i,
+        )
+        .filter((i) => i.quantity > 0),
+    );
+  };
+
+  const clearCart = () => setItems([]);
+
+  const total = items.reduce((sum, i) => sum + i.dish.priceNum * i.quantity, 0);
+
+  return (
+    <CartContext.Provider
+      value={{ items, addItem, removeItem, updateQty, clearCart, total }}
+    >
+      {children}
+    </CartContext.Provider>
+  );
+}
+
+// ─── Modals Context ──────────────────────────────────────────────────────────
+type ModalCtx = {
+  openTerms: () => void;
+  openRefund: () => void;
+  openCart: () => void;
+};
+const ModalContext = createContext<ModalCtx | null>(null);
+function useModals() {
+  const ctx = useContext(ModalContext);
+  if (!ctx) throw new Error("useModals outside provider");
+  return ctx;
+}
+
+// ─── Data ────────────────────────────────────────────────────────────────────
+const dishes = [
+  {
+    name: "Butter Chicken",
+    price: "₹549",
+    priceNum: 549,
+    description:
+      "Tender chicken in a rich, creamy tomato sauce with aromatic spices",
+    img: "/assets/generated/dish-butter-chicken.dim_600x500.jpg",
+    tag: "Chef's Special",
+  },
+  {
+    name: "Dal Makhani",
+    price: "₹399",
+    priceNum: 399,
+    description:
+      "Slow-cooked black lentils with butter and cream, a timeless classic",
+    img: "/assets/generated/dish-dal-makhani.dim_600x500.jpg",
+    tag: "Vegetarian",
+  },
+  {
+    name: "Samosa Platter",
+    price: "₹249",
+    priceNum: 249,
+    description:
+      "Crispy pastry filled with spiced potatoes, served with chutneys",
+    img: "/assets/generated/dish-samosa.dim_600x500.jpg",
+    tag: "Appetizer",
+  },
+  {
+    name: "Tandoori Chicken",
+    price: "₹649",
+    priceNum: 649,
+    description:
+      "Marinated chicken slow-roasted in traditional clay tandoor oven",
+    img: "/assets/generated/dish-tandoori.dim_600x500.jpg",
+    tag: "Signature",
+  },
+  {
+    name: "Gulab Jamun",
+    price: "₹199",
+    priceNum: 199,
+    description: "Soft milk dumplings soaked in rose-flavored sugar syrup",
+    img: "/assets/generated/dish-gulab-jamun.dim_600x500.jpg",
+    tag: "Dessert",
+  },
+];
+
+// ─── NavBar ──────────────────────────────────────────────────────────────────
 function NavBar() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { items } = useCart();
+  const { openCart } = useModals();
+  const cartCount = items.reduce((s, i) => s + i.quantity, 0);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 40);
@@ -90,8 +231,30 @@ function NavBar() {
           ))}
         </nav>
 
-        {/* CTA */}
-        <div className="hidden md:block">
+        {/* CTA + Cart */}
+        <div className="hidden md:flex items-center gap-3">
+          {/* Cart icon */}
+          <button
+            type="button"
+            onClick={openCart}
+            className="relative p-2 transition-opacity hover:opacity-80"
+            style={{ color: "oklch(var(--gold))" }}
+            aria-label="Open cart"
+            data-ocid="nav.toggle"
+          >
+            <ShoppingCart size={22} />
+            {cartCount > 0 && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full flex items-center justify-center font-sans text-[10px] font-bold leading-none px-1"
+                style={{
+                  backgroundColor: "oklch(var(--gold))",
+                  color: "oklch(var(--charcoal))",
+                }}
+              >
+                {cartCount}
+              </span>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => handleNav("#reservations")}
@@ -107,17 +270,40 @@ function NavBar() {
           </button>
         </div>
 
-        {/* Mobile hamburger */}
-        <button
-          type="button"
-          className="md:hidden p-1"
-          style={{ color: "oklch(var(--off-white))" }}
-          onClick={() => setMobileOpen(!mobileOpen)}
-          aria-label="Toggle mobile menu"
-          data-ocid="nav.toggle"
-        >
-          {mobileOpen ? <X size={24} /> : <Menu size={24} />}
-        </button>
+        {/* Mobile: cart + hamburger */}
+        <div className="md:hidden flex items-center gap-3">
+          <button
+            type="button"
+            onClick={openCart}
+            className="relative p-1"
+            style={{ color: "oklch(var(--gold))" }}
+            aria-label="Open cart"
+            data-ocid="nav.toggle"
+          >
+            <ShoppingCart size={20} />
+            {cartCount > 0 && (
+              <span
+                className="absolute -top-1 -right-1 min-w-[16px] h-[16px] rounded-full flex items-center justify-center font-sans text-[9px] font-bold px-0.5"
+                style={{
+                  backgroundColor: "oklch(var(--gold))",
+                  color: "oklch(var(--charcoal))",
+                }}
+              >
+                {cartCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="p-1"
+            style={{ color: "oklch(var(--off-white))" }}
+            onClick={() => setMobileOpen(!mobileOpen)}
+            aria-label="Toggle mobile menu"
+            data-ocid="nav.toggle"
+          >
+            {mobileOpen ? <X size={24} /> : <Menu size={24} />}
+          </button>
+        </div>
       </div>
 
       {/* Mobile menu */}
@@ -167,10 +353,661 @@ function NavBar() {
   );
 }
 
+// ─── Cart Sheet + Checkout Dialog ────────────────────────────────────────────
+function CartSheet({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { items, removeItem, updateQty, total, clearCart } = useCart();
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [orderForm, setOrderForm] = useState({
+    name: "",
+    phone: "",
+    type: "pickup",
+  });
+  const [ordering, setOrdering] = useState(false);
+
+  const handlePlaceOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orderForm.name || !orderForm.phone) {
+      toast.error("Please fill in name and phone.");
+      return;
+    }
+    setOrdering(true);
+    await new Promise((r) => setTimeout(r, 800));
+    setOrdering(false);
+    setCheckoutOpen(false);
+    onClose();
+    clearCart();
+    toast.success(`Order placed! We'll have it ready for pickup soon.`);
+    setOrderForm({ name: "", phone: "", type: "pickup" });
+  };
+
+  const inputStyle = {
+    backgroundColor: "oklch(var(--off-white) / 0.06)",
+    borderColor: "oklch(var(--gold) / 0.3)",
+    color: "oklch(var(--off-white))",
+  };
+
+  return (
+    <>
+      <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+        <SheetContent
+          side="right"
+          className="w-full max-w-md flex flex-col p-0"
+          style={{ backgroundColor: "oklch(var(--charcoal))", border: "none" }}
+          data-ocid="cart.sheet"
+        >
+          <SheetHeader
+            className="px-6 py-5 border-b"
+            style={{ borderColor: "oklch(var(--gold) / 0.2)" }}
+          >
+            <SheetTitle
+              className="font-serif text-xl tracking-wide flex items-center gap-2"
+              style={{ color: "oklch(var(--gold))" }}
+            >
+              <ShoppingCart size={20} /> YOUR CART
+            </SheetTitle>
+          </SheetHeader>
+
+          {items.length === 0 ? (
+            <div
+              className="flex-1 flex flex-col items-center justify-center gap-4"
+              data-ocid="cart.empty_state"
+            >
+              <ShoppingCart
+                size={48}
+                style={{ color: "oklch(var(--gold) / 0.3)" }}
+              />
+              <p
+                className="font-sans text-sm tracking-wide"
+                style={{ color: "oklch(var(--off-white) / 0.5)" }}
+              >
+                Your cart is empty
+              </p>
+              <button
+                type="button"
+                onClick={onClose}
+                className="font-sans text-xs tracking-widest px-6 py-2 border mt-2"
+                style={{
+                  borderColor: "oklch(var(--gold) / 0.4)",
+                  color: "oklch(var(--gold))",
+                }}
+              >
+                BROWSE MENU
+              </button>
+            </div>
+          ) : (
+            <>
+              <ScrollArea className="flex-1 px-6 py-4">
+                <div className="flex flex-col gap-4">
+                  {items.map((item, idx) => (
+                    <div
+                      key={item.dish.name}
+                      className="flex gap-4 py-3 border-b"
+                      style={{ borderColor: "oklch(var(--gold) / 0.1)" }}
+                      data-ocid={`cart.item.${idx + 1}`}
+                    >
+                      <img
+                        src={item.dish.img}
+                        alt={item.dish.name}
+                        className="w-16 h-16 object-cover flex-shrink-0"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p
+                          className="font-serif text-sm font-semibold truncate"
+                          style={{ color: "oklch(var(--off-white))" }}
+                        >
+                          {item.dish.name}
+                        </p>
+                        <p
+                          className="font-sans text-sm mt-0.5"
+                          style={{ color: "oklch(var(--gold))" }}
+                        >
+                          {item.dish.price}
+                        </p>
+                        <div className="flex items-center gap-2 mt-2">
+                          <button
+                            type="button"
+                            onClick={() => updateQty(item.dish.name, -1)}
+                            className="w-6 h-6 flex items-center justify-center border"
+                            style={{
+                              borderColor: "oklch(var(--gold) / 0.4)",
+                              color: "oklch(var(--gold))",
+                            }}
+                            data-ocid={`cart.secondary_button.${idx + 1}`}
+                          >
+                            <Minus size={12} />
+                          </button>
+                          <span
+                            className="font-sans text-sm w-5 text-center"
+                            style={{ color: "oklch(var(--off-white))" }}
+                          >
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateQty(item.dish.name, 1)}
+                            className="w-6 h-6 flex items-center justify-center border"
+                            style={{
+                              borderColor: "oklch(var(--gold) / 0.4)",
+                              color: "oklch(var(--gold))",
+                            }}
+                            data-ocid={`cart.primary_button.${idx + 1}`}
+                          >
+                            <Plus size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-col items-end justify-between">
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.dish.name)}
+                          className="transition-opacity hover:opacity-70"
+                          style={{ color: "oklch(var(--off-white) / 0.4)" }}
+                          aria-label="Remove item"
+                          data-ocid={`cart.delete_button.${idx + 1}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                        <span
+                          className="font-sans text-sm font-medium"
+                          style={{ color: "oklch(var(--off-white))" }}
+                        >
+                          ₹{item.dish.priceNum * item.quantity}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+
+              {/* Bottom */}
+              <div
+                className="px-6 py-5 border-t"
+                style={{ borderColor: "oklch(var(--gold) / 0.2)" }}
+              >
+                <div className="flex justify-between items-center mb-5">
+                  <span
+                    className="font-sans text-sm tracking-widest"
+                    style={{ color: "oklch(var(--off-white) / 0.7)" }}
+                  >
+                    SUBTOTAL
+                  </span>
+                  <span
+                    className="font-serif text-xl font-bold"
+                    style={{ color: "oklch(var(--gold))" }}
+                  >
+                    ₹{total}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCheckoutOpen(true)}
+                  className="w-full font-sans text-sm tracking-widest py-3 transition-all hover:opacity-90"
+                  style={{
+                    backgroundColor: "oklch(var(--gold))",
+                    color: "oklch(var(--charcoal))",
+                  }}
+                  data-ocid="cart.primary_button"
+                >
+                  PROCEED TO CHECKOUT
+                </button>
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* Checkout Dialog */}
+      <Dialog open={checkoutOpen} onOpenChange={setCheckoutOpen}>
+        <DialogContent
+          className="max-w-lg"
+          style={{
+            backgroundColor: "oklch(var(--charcoal))",
+            borderColor: "oklch(var(--gold) / 0.2)",
+          }}
+          data-ocid="checkout.dialog"
+        >
+          <DialogHeader>
+            <DialogTitle
+              className="font-serif text-2xl tracking-wide"
+              style={{ color: "oklch(var(--gold))" }}
+            >
+              CHECKOUT
+            </DialogTitle>
+          </DialogHeader>
+
+          {/* Order Summary */}
+          <div
+            className="rounded-none border p-4 mb-2"
+            style={{ borderColor: "oklch(var(--gold) / 0.2)" }}
+          >
+            <p
+              className="font-sans text-xs tracking-widest mb-3"
+              style={{ color: "oklch(var(--gold) / 0.8)" }}
+            >
+              ORDER SUMMARY
+            </p>
+            {items.map((item) => (
+              <div
+                key={item.dish.name}
+                className="flex justify-between font-sans text-sm py-1"
+                style={{ color: "oklch(var(--off-white) / 0.8)" }}
+              >
+                <span>
+                  {item.dish.name} × {item.quantity}
+                </span>
+                <span>₹{item.dish.priceNum * item.quantity}</span>
+              </div>
+            ))}
+            <div
+              className="flex justify-between font-sans text-sm font-bold pt-2 mt-2 border-t"
+              style={{
+                borderColor: "oklch(var(--gold) / 0.2)",
+                color: "oklch(var(--gold))",
+              }}
+            >
+              <span>TOTAL</span>
+              <span>₹{total}</span>
+            </div>
+          </div>
+
+          <form onSubmit={handlePlaceOrder} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label
+                className="font-sans text-xs tracking-wider"
+                style={{ color: "oklch(var(--off-white) / 0.7)" }}
+              >
+                YOUR NAME *
+              </Label>
+              <Input
+                value={orderForm.name}
+                onChange={(e) =>
+                  setOrderForm((p) => ({ ...p, name: e.target.value }))
+                }
+                placeholder="Full name"
+                className="rounded-none border font-sans text-sm placeholder:opacity-40 bg-transparent"
+                style={inputStyle}
+                data-ocid="checkout.input"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label
+                className="font-sans text-xs tracking-wider"
+                style={{ color: "oklch(var(--off-white) / 0.7)" }}
+              >
+                PHONE *
+              </Label>
+              <Input
+                type="tel"
+                value={orderForm.phone}
+                onChange={(e) =>
+                  setOrderForm((p) => ({ ...p, phone: e.target.value }))
+                }
+                placeholder="+91 98765 43210"
+                className="rounded-none border font-sans text-sm placeholder:opacity-40 bg-transparent"
+                style={inputStyle}
+                data-ocid="checkout.input"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={ordering}
+              className="w-full font-sans text-sm tracking-widest py-3 mt-2 flex items-center justify-center gap-2 transition-all hover:opacity-90 disabled:opacity-60"
+              style={{
+                backgroundColor: "oklch(var(--gold))",
+                color: "oklch(var(--charcoal))",
+              }}
+              data-ocid="checkout.submit_button"
+            >
+              {ordering ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" /> PLACING...
+                </>
+              ) : (
+                "PLACE ORDER"
+              )}
+            </button>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+// ─── Terms & Conditions Modal ─────────────────────────────────────────────────
+function TermsModal({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        className="max-w-2xl max-h-[85vh] flex flex-col"
+        style={{
+          backgroundColor: "oklch(var(--charcoal))",
+          borderColor: "oklch(var(--gold) / 0.2)",
+        }}
+        data-ocid="terms.dialog"
+      >
+        <DialogHeader>
+          <DialogTitle
+            className="font-serif text-2xl tracking-wide"
+            style={{ color: "oklch(var(--gold))" }}
+          >
+            TERMS &amp; CONDITIONS
+          </DialogTitle>
+        </DialogHeader>
+        <ScrollArea className="flex-1 pr-2">
+          <div
+            className="font-sans text-sm leading-relaxed flex flex-col gap-5"
+            style={{ color: "oklch(var(--off-white) / 0.8)" }}
+          >
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                1. Acceptance of Terms
+              </h3>
+              <p>
+                By accessing or using the Mirch Masala Restaurant website and
+                ordering services, you agree to be bound by these Terms and
+                Conditions. If you do not agree to these terms, please refrain
+                from using our services.
+              </p>
+            </section>
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                2. Use of Website and Ordering Service
+              </h3>
+              <p>
+                You agree to use this website only for lawful purposes and in a
+                manner that does not infringe the rights of others. The ordering
+                service is available to individuals aged 18 years and above.
+                Mirch Masala reserves the right to refuse service at its
+                discretion.
+              </p>
+            </section>
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                3. Menu Availability
+              </h3>
+              <p>
+                Menu items are subject to availability and may change without
+                prior notice. We strive to maintain accurate descriptions of all
+                dishes; however, presentation may vary slightly from images
+                shown. Seasonal ingredients may cause minor variations in taste
+                and composition.
+              </p>
+            </section>
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                4. Pricing
+              </h3>
+              <p>
+                All prices displayed on this website are in Indian Rupees (INR)
+                and are inclusive of all applicable taxes unless stated
+                otherwise. Mirch Masala reserves the right to modify prices at
+                any time without prior notice. The price applicable to your
+                order will be the price displayed at the time of placing the
+                order.
+              </p>
+            </section>
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                5. Reservations and Order Cancellations
+              </h3>
+              <p>
+                Table reservations and food orders are subject to our
+                Refund/Cancellation Policy (available separately). Mirch Masala
+                reserves the right to cancel any reservation or order in case of
+                unavoidable circumstances, with prompt communication to the
+                customer.
+              </p>
+            </section>
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                6. Governing Law
+              </h3>
+              <p>
+                These Terms and Conditions shall be governed by and construed in
+                accordance with the laws of the State of Uttarakhand, India. Any
+                disputes arising under or in connection with these terms shall
+                be subject to the exclusive jurisdiction of the courts located
+                in Dehradun, Uttarakhand.
+              </p>
+            </section>
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                7. Changes to Terms
+              </h3>
+              <p>
+                Mirch Masala reserves the right to update these terms at any
+                time. Continued use of our services after any changes
+                constitutes your acceptance of the revised terms. We recommend
+                reviewing this page periodically.
+              </p>
+            </section>
+          </div>
+        </ScrollArea>
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-4 w-full font-sans text-sm tracking-widest py-3 transition-all hover:opacity-90"
+          style={{
+            backgroundColor: "oklch(var(--gold))",
+            color: "oklch(var(--charcoal))",
+          }}
+          data-ocid="terms.close_button"
+        >
+          I UNDERSTAND
+        </button>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── Refund & Cancellation Modal ──────────────────────────────────────────────
+function RefundModal({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent
+        className="max-w-2xl max-h-[85vh] flex flex-col"
+        style={{
+          backgroundColor: "oklch(var(--charcoal))",
+          borderColor: "oklch(var(--gold) / 0.2)",
+        }}
+        data-ocid="refund.dialog"
+      >
+        <DialogHeader>
+          <DialogTitle
+            className="font-serif text-2xl tracking-wide"
+            style={{ color: "oklch(var(--gold))" }}
+          >
+            REFUND &amp; CANCELLATION POLICY
+          </DialogTitle>
+        </DialogHeader>
+        <ScrollArea className="flex-1 pr-2">
+          <div
+            className="font-sans text-sm leading-relaxed flex flex-col gap-5"
+            style={{ color: "oklch(var(--off-white) / 0.8)" }}
+          >
+            <p
+              className="text-xs tracking-wide"
+              style={{ color: "oklch(var(--off-white) / 0.5)" }}
+            >
+              Last updated: March 2026
+            </p>
+
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                1. Cancellation Before Preparation
+              </h3>
+              <p>
+                Orders cancelled at least <strong>30 minutes</strong> before the
+                scheduled delivery/pickup time are eligible for a{" "}
+                <strong>full refund</strong>. No cancellation charges will
+                apply. To cancel, please contact us at the details provided
+                below.
+              </p>
+            </section>
+
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                2. Cancellation After Preparation Has Started
+              </h3>
+              <p>
+                Once the kitchen has begun preparing your order, cancellations
+                will <strong>not</strong> be accepted and{" "}
+                <strong>no refund</strong> will be issued. This policy exists to
+                respect the effort, ingredients, and time invested by our
+                culinary team.
+              </p>
+            </section>
+
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                3. Wrong or Damaged Delivery
+              </h3>
+              <p>
+                If you receive an incorrect, damaged, or substandard item,
+                please contact us within <strong>24 hours</strong> of delivery.
+                We will arrange a replacement at no extra cost, or issue a full
+                refund for the affected item(s) at our discretion, subject to
+                verification.
+              </p>
+            </section>
+
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                4. Refund Processing Time
+              </h3>
+              <p>
+                Approved refunds will be processed within{" "}
+                <strong>5–7 business days</strong> to the original payment
+                method. Processing times may vary depending on your bank or
+                payment provider. We appreciate your patience during this
+                period.
+              </p>
+            </section>
+
+            <section>
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                5. Table Reservation Cancellations
+              </h3>
+              <p>
+                Table reservations may be cancelled without any charge up to{" "}
+                <strong>2 hours</strong> before the reserved time. Late
+                cancellations or no-shows may be noted and could affect future
+                reservation priority during peak hours.
+              </p>
+            </section>
+
+            <section
+              className="p-4 border-l-4"
+              style={{
+                backgroundColor: "oklch(var(--gold) / 0.08)",
+                borderColor: "oklch(var(--gold))",
+              }}
+            >
+              <h3
+                className="font-serif text-base font-semibold mb-2"
+                style={{ color: "oklch(var(--gold))" }}
+              >
+                Contact Us for Refunds / Cancellations
+              </h3>
+              <p className="mb-1">
+                📧{" "}
+                <a
+                  href="mailto:kunwarsingh82@gmail.com"
+                  className="hover:underline"
+                  style={{ color: "oklch(var(--gold))" }}
+                >
+                  kunwarsingh82@gmail.com
+                </a>
+              </p>
+              <p>
+                📞{" "}
+                <a
+                  href="tel:+918273693312"
+                  className="hover:underline"
+                  style={{ color: "oklch(var(--gold))" }}
+                >
+                  +91 82736 93312
+                </a>
+              </p>
+            </section>
+          </div>
+        </ScrollArea>
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-4 w-full font-sans text-sm tracking-widest py-3 transition-all hover:opacity-90"
+          style={{
+            backgroundColor: "oklch(var(--gold))",
+            color: "oklch(var(--charcoal))",
+          }}
+          data-ocid="refund.close_button"
+        >
+          CLOSE
+        </button>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── Hero Section ─────────────────────────────────────────────────────────────
 function HeroSection() {
   return (
     <section className="relative min-h-screen flex items-center justify-center text-center overflow-hidden">
-      {/* Background image */}
       <div
         className="absolute inset-0 bg-cover bg-center"
         style={{
@@ -178,7 +1015,6 @@ function HeroSection() {
             "url('/assets/generated/hero-restaurant.dim_1400x800.jpg')",
         }}
       />
-      {/* Dark overlay */}
       <div
         className="absolute inset-0"
         style={{ backgroundColor: "oklch(var(--charcoal) / 0.72)" }}
@@ -230,7 +1066,7 @@ function HeroSection() {
                 .querySelector("#menu")
                 ?.scrollIntoView({ behavior: "smooth" })
             }
-            className="font-sans text-sm tracking-widest px-10 py-4 transition-all duration-200 hover:opacity-90 hover:shadow-gold"
+            className="font-sans text-sm tracking-widest px-10 py-4 transition-all duration-200 hover:opacity-90"
             style={{
               backgroundColor: "oklch(var(--gold))",
               color: "oklch(var(--charcoal))",
@@ -257,7 +1093,6 @@ function HeroSection() {
           </button>
         </motion.div>
 
-        {/* Scroll indicator */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -275,49 +1110,10 @@ function HeroSection() {
   );
 }
 
-const dishes = [
-  {
-    name: "Butter Chicken",
-    price: "$18",
-    description:
-      "Tender chicken in a rich, creamy tomato sauce with aromatic spices",
-    img: "/assets/generated/dish-butter-chicken.dim_600x500.jpg",
-    tag: "Chef's Special",
-  },
-  {
-    name: "Dal Makhani",
-    price: "$14",
-    description:
-      "Slow-cooked black lentils with butter and cream, a timeless classic",
-    img: "/assets/generated/dish-dal-makhani.dim_600x500.jpg",
-    tag: "Vegetarian",
-  },
-  {
-    name: "Samosa Platter",
-    price: "$10",
-    description:
-      "Crispy pastry filled with spiced potatoes, served with chutneys",
-    img: "/assets/generated/dish-samosa.dim_600x500.jpg",
-    tag: "Appetizer",
-  },
-  {
-    name: "Tandoori Chicken",
-    price: "$22",
-    description:
-      "Marinated chicken slow-roasted in traditional clay tandoor oven",
-    img: "/assets/generated/dish-tandoori.dim_600x500.jpg",
-    tag: "Signature",
-  },
-  {
-    name: "Gulab Jamun",
-    price: "$8",
-    description: "Soft milk dumplings soaked in rose-flavored sugar syrup",
-    img: "/assets/generated/dish-gulab-jamun.dim_600x500.jpg",
-    tag: "Dessert",
-  },
-];
-
+// ─── Menu Section ─────────────────────────────────────────────────────────────
 function MenuSection() {
+  const { addItem } = useCart();
+
   return (
     <section
       id="menu"
@@ -325,7 +1121,6 @@ function MenuSection() {
       style={{ backgroundColor: "oklch(var(--cream))" }}
     >
       <div className="max-w-7xl mx-auto">
-        {/* Heading */}
         <div className="text-center mb-16">
           <motion.p
             initial={{ opacity: 0, y: 10 }}
@@ -370,7 +1165,6 @@ function MenuSection() {
           </p>
         </div>
 
-        {/* Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
           {dishes.map((dish, i) => (
             <motion.div
@@ -379,11 +1173,10 @@ function MenuSection() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ delay: i * 0.08 }}
-              className="group overflow-hidden shadow-md hover:shadow-xl transition-shadow duration-300"
+              className="group overflow-hidden shadow-md hover:shadow-xl transition-shadow duration-300 flex flex-col"
               style={{ backgroundColor: "oklch(var(--off-white))" }}
               data-ocid={`menu.item.${i + 1}`}
             >
-              {/* Image */}
               <div className="relative overflow-hidden h-56">
                 <img
                   src={dish.img}
@@ -402,8 +1195,7 @@ function MenuSection() {
                 </span>
               </div>
 
-              {/* Content */}
-              <div className="p-5">
+              <div className="p-5 flex flex-col flex-1">
                 <div className="flex justify-between items-start mb-2">
                   <h3
                     className="font-serif text-xl font-semibold"
@@ -419,11 +1211,24 @@ function MenuSection() {
                   </span>
                 </div>
                 <p
-                  className="font-sans text-sm leading-relaxed"
+                  className="font-sans text-sm leading-relaxed flex-1"
                   style={{ color: "oklch(var(--muted-foreground))" }}
                 >
                   {dish.description}
                 </p>
+                <button
+                  type="button"
+                  onClick={() => addItem(dish)}
+                  className="mt-4 w-full font-sans text-xs tracking-widest py-2.5 flex items-center justify-center gap-2 transition-all hover:opacity-90"
+                  style={{
+                    backgroundColor: "oklch(var(--gold))",
+                    color: "oklch(var(--charcoal))",
+                  }}
+                  data-ocid={`menu.primary_button.${i + 1}`}
+                >
+                  <ShoppingCart size={13} />
+                  ADD TO CART
+                </button>
               </div>
             </motion.div>
           ))}
@@ -433,6 +1238,7 @@ function MenuSection() {
   );
 }
 
+// ─── About Section ────────────────────────────────────────────────────────────
 function AboutSection() {
   return (
     <section
@@ -442,7 +1248,6 @@ function AboutSection() {
     >
       <div className="max-w-7xl mx-auto">
         <div className="grid md:grid-cols-2 gap-16 items-center">
-          {/* Left: Text */}
           <motion.div
             initial={{ opacity: 0, x: -40 }}
             whileInView={{ opacity: 1, x: 0 }}
@@ -480,11 +1285,9 @@ function AboutSection() {
               className="font-sans text-base leading-relaxed mb-4"
               style={{ color: "oklch(var(--foreground))" }}
             >
-              Founded by Chef Ramesh Kumar in 1995, Mirch Masala was born from a
-              dream to bring the authentic flavors of India's diverse culinary
-              traditions to a single table. What began as a humble family
-              kitchen has grown into one of the most celebrated Indian
-              restaurants in the region.
+              Founded by Chef Kunwar Singh Rawat in 1995, Mirch Masala was born
+              from a dream to bring the authentic flavors of India's diverse
+              culinary traditions to a single table.
             </p>
             <p
               className="font-sans text-base leading-relaxed mb-4"
@@ -492,8 +1295,7 @@ function AboutSection() {
             >
               We source our spices directly from the spice markets of Kerala and
               Rajasthan — cardamom, saffron, Kashmiri chilli, and over 30
-              hand-blended masalas — ensuring every dish carries the
-              unmistakable depth of real Indian cooking.
+              hand-blended masalas.
             </p>
             <p
               className="font-sans text-base leading-relaxed mb-8"
@@ -501,7 +1303,7 @@ function AboutSection() {
             >
               Our passionate team of chefs, many trained in the finest kitchens
               of Mumbai and Delhi, bring generations of culinary wisdom to every
-              plate — crafting experiences that go far beyond food.
+              plate.
             </p>
             <div className="flex gap-8">
               {[
@@ -527,7 +1329,6 @@ function AboutSection() {
             </div>
           </motion.div>
 
-          {/* Right: Chef image with terracotta accent */}
           <motion.div
             initial={{ opacity: 0, x: 40 }}
             whileInView={{ opacity: 1, x: 0 }}
@@ -535,22 +1336,19 @@ function AboutSection() {
             transition={{ duration: 0.7 }}
             className="relative"
           >
-            {/* Terracotta accent block */}
             <div
               className="absolute -bottom-6 -right-6 w-4/5 h-4/5 z-0"
               style={{ backgroundColor: "oklch(var(--terracotta))" }}
             />
-            {/* Chef image */}
             <div className="relative z-10">
               <img
                 src="/assets/generated/chef-portrait.dim_700x800.jpg"
-                alt="Head Chef Ramesh Kumar"
+                alt="Head Chef Kunwar Singh Rawat"
                 className="w-full object-cover shadow-xl"
                 style={{ maxHeight: "520px" }}
                 loading="lazy"
               />
             </div>
-            {/* Caption badge */}
             <div
               className="absolute -bottom-3 left-6 z-20 px-6 py-3 shadow-lg"
               style={{ backgroundColor: "oklch(var(--charcoal))" }}
@@ -559,7 +1357,7 @@ function AboutSection() {
                 className="font-serif text-sm font-semibold"
                 style={{ color: "oklch(var(--gold))" }}
               >
-                Chef Ramesh Kumar
+                Chef Kunwar Singh Rawat
               </p>
               <p
                 className="font-sans text-xs tracking-wider"
@@ -575,6 +1373,7 @@ function AboutSection() {
   );
 }
 
+// ─── Reservation Section ──────────────────────────────────────────────────────
 function ReservationSection() {
   const { mutateAsync, isPending } = useMakeReservation();
   const [form, setForm] = useState({
@@ -618,7 +1417,6 @@ function ReservationSection() {
       style={{ backgroundColor: "oklch(var(--charcoal))" }}
     >
       <div className="max-w-3xl mx-auto">
-        {/* Heading */}
         <div className="text-center mb-12">
           <motion.p
             initial={{ opacity: 0, y: 10 }}
@@ -894,6 +1692,7 @@ function ReservationSection() {
   );
 }
 
+// ─── Contact Section ──────────────────────────────────────────────────────────
 function ContactSection() {
   return (
     <section
@@ -902,7 +1701,6 @@ function ContactSection() {
       style={{ backgroundColor: "oklch(var(--cream))" }}
     >
       <div className="max-w-5xl mx-auto">
-        {/* Heading */}
         <div className="text-center mb-14">
           <motion.p
             initial={{ opacity: 0, y: 10 }}
@@ -941,7 +1739,6 @@ function ContactSection() {
         </div>
 
         <div className="grid md:grid-cols-2 gap-12">
-          {/* Contact details */}
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -973,9 +1770,11 @@ function ContactSection() {
                   className="font-sans text-sm"
                   style={{ color: "oklch(var(--muted-foreground))" }}
                 >
-                  123 Spice Street, Bandra West
+                  Vill Post Shyampur, Rishikesh
                   <br />
-                  Mumbai — 400 001, India
+                  Near Fatak Bypass, Rishikesh Road
+                  <br />
+                  Shyampur, Dehradun — 249201
                 </p>
               </div>
             </div>
@@ -995,11 +1794,11 @@ function ContactSection() {
                   Phone
                 </p>
                 <a
-                  href="tel:+919876543210"
+                  href="tel:+918273693312"
                   className="font-sans text-sm hover:underline"
                   style={{ color: "oklch(var(--muted-foreground))" }}
                 >
-                  +91 98765 43210
+                  +91 82736 93312
                 </a>
               </div>
             </div>
@@ -1019,17 +1818,16 @@ function ContactSection() {
                   Email
                 </p>
                 <a
-                  href="mailto:info@mirchmashala.com"
+                  href="mailto:kunwarsingh82@gmail.com"
                   className="font-sans text-sm hover:underline"
                   style={{ color: "oklch(var(--muted-foreground))" }}
                 >
-                  info@mirchmashala.com
+                  kunwarsingh82@gmail.com
                 </a>
               </div>
             </div>
           </motion.div>
 
-          {/* Opening hours */}
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -1092,8 +1890,7 @@ function ContactSection() {
                 style={{ color: "oklch(var(--charcoal))" }}
               >
                 <strong>Note:</strong> Last orders are 30 minutes before
-                closing. For large groups (8+), please call us directly to
-                arrange.
+                closing. For large groups (8+), please call us directly.
               </p>
             </div>
           </motion.div>
@@ -1103,16 +1900,24 @@ function ContactSection() {
   );
 }
 
+// ─── Footer ────────────────────────────────────────────────────────────────────
 const socialLinks = [
   { Icon: Instagram, label: "Instagram", href: "https://instagram.com" },
   { Icon: Facebook, label: "Facebook", href: "https://facebook.com" },
   { Icon: Twitter, label: "Twitter", href: "https://twitter.com" },
 ];
 
-function Footer() {
+function Footer({
+  onOpenTerms,
+  onOpenRefund,
+}: {
+  onOpenTerms: () => void;
+  onOpenRefund: () => void;
+}) {
   const year = new Date().getFullYear();
   const hostname =
     typeof window !== "undefined" ? window.location.hostname : "";
+
   return (
     <footer
       style={{ backgroundColor: "oklch(var(--charcoal))" }}
@@ -1137,8 +1942,8 @@ function Footer() {
               style={{ color: "oklch(var(--off-white) / 0.6)" }}
             >
               Authentic Indian cuisine crafted with the finest spices and
-              decades of culinary passion. Mumbai's premier dining destination
-              since 1995.
+              decades of culinary passion. Rishikesh's premier dining
+              destination since 1995.
             </p>
           </div>
 
@@ -1168,6 +1973,28 @@ function Footer() {
                   </a>
                 </li>
               ))}
+              <li>
+                <button
+                  type="button"
+                  onClick={onOpenTerms}
+                  className="font-sans text-sm transition-colors hover:opacity-80 text-left"
+                  style={{ color: "oklch(var(--off-white) / 0.6)" }}
+                  data-ocid="footer.link"
+                >
+                  Terms &amp; Conditions
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={onOpenRefund}
+                  className="font-sans text-sm transition-colors hover:opacity-80 text-left"
+                  style={{ color: "oklch(var(--off-white) / 0.6)" }}
+                  data-ocid="footer.link"
+                >
+                  Refund / Cancellation Policy
+                </button>
+              </li>
             </ul>
           </div>
 
@@ -1202,14 +2029,15 @@ function Footer() {
               className="font-sans text-sm"
               style={{ color: "oklch(var(--off-white) / 0.5)" }}
             >
-              123 Spice Street, Bandra West
+              Vill Post Shyampur, Rishikesh
               <br />
-              Mumbai — 400 001, India
+              Near Fatak Bypass, Rishikesh Road
+              <br />
+              Shyampur, Dehradun — 249201
             </p>
           </div>
         </div>
 
-        {/* Bottom bar */}
         <div
           className="pt-6 border-t flex flex-col sm:flex-row justify-between items-center gap-3 text-center"
           style={{ borderColor: "oklch(var(--gold) / 0.15)" }}
@@ -1241,27 +2069,54 @@ function Footer() {
   );
 }
 
+// ─── Main App Shell ───────────────────────────────────────────────────────────
 function RestaurantApp() {
+  const [cartOpen, setCartOpen] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
+
+  const modalCtx: ModalCtx = {
+    openTerms: () => setTermsOpen(true),
+    openRefund: () => setRefundOpen(true),
+    openCart: () => setCartOpen(true),
+  };
+
   return (
-    <div className="min-h-screen">
-      <NavBar />
-      <main>
-        <HeroSection />
-        <MenuSection />
-        <AboutSection />
-        <ReservationSection />
-        <ContactSection />
-      </main>
-      <Footer />
-      <Toaster richColors position="top-right" />
-    </div>
+    <ModalContext.Provider value={modalCtx}>
+      <div className="min-h-screen">
+        <NavBar />
+        <main>
+          <HeroSection />
+          <MenuSection />
+          <AboutSection />
+          <ReservationSection />
+          <ContactSection />
+        </main>
+        <Footer
+          onOpenTerms={() => setTermsOpen(true)}
+          onOpenRefund={() => setRefundOpen(true)}
+        />
+        <Toaster richColors position="top-right" />
+
+        {/* Cart Sheet */}
+        <CartSheet open={cartOpen} onClose={() => setCartOpen(false)} />
+
+        {/* Terms Modal */}
+        <TermsModal open={termsOpen} onClose={() => setTermsOpen(false)} />
+
+        {/* Refund Modal */}
+        <RefundModal open={refundOpen} onClose={() => setRefundOpen(false)} />
+      </div>
+    </ModalContext.Provider>
   );
 }
 
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <RestaurantApp />
+      <CartProvider>
+        <RestaurantApp />
+      </CartProvider>
     </QueryClientProvider>
   );
 }
